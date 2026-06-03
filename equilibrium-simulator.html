@@ -1,0 +1,1042 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Le Chatelier Equilibrium Reactor</title>
+
+<!-- KaTeX for chemical formula rendering (graceful fallback to plain text if it fails to load) -->
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.css" crossorigin="anonymous" referrerpolicy="no-referrer" />
+<script defer src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.js" crossorigin="anonymous" referrerpolicy="no-referrer"></script>
+
+<!-- Chart.js for the concentration-over-time line graph -->
+<script defer src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js" crossorigin="anonymous" referrerpolicy="no-referrer"></script>
+
+<style>
+/* =====================================================================
+   Design tokens — FINALIZED (dark theme). See CLAUDE.md Design section.
+   All component styles reference only these variables.
+   ===================================================================== */
+:root {
+  --color-reactant-primary:   #4fc3f7;
+  --color-reactant-label:     #b3e5fc;
+  --color-product-primary:    #ff7043;
+  --color-product-label:      #ffccbc;
+  --color-stress-marker:      #ffd54f;
+  --color-shift-right:        #66bb6a;
+  --color-shift-left:         #ef5350;
+  --color-equilibrium:        #90a4ae;
+  --color-surface:            #1a1a2e;
+  --color-surface-raised:     #16213e;
+  --color-card:               #0f3460;
+  --color-border:             #2a3a5e;
+  --color-text-primary:       #e0e0e0;
+  --color-text-secondary:     #a7b0c0;
+  --color-text-muted:         #6b7689;
+  --color-warn-bg:            #4a3a10;
+  --color-warn-border:        #ffd54f;
+  --radius-card:              10px;
+  --radius-bar:               4px;
+  --font-body:                system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --font-mono:                "SF Mono", "Cascadia Code", Consolas, "Courier New", monospace;
+}
+
+* { box-sizing: border-box; }
+html, body { margin: 0; padding: 0; }
+body {
+  background: var(--color-surface);
+  color: var(--color-text-primary);
+  font-family: var(--font-body);
+  line-height: 1.5;
+  padding: 24px 16px 64px;
+}
+.app { max-width: 880px; margin: 0 auto; display: flex; flex-direction: column; gap: 20px; }
+
+h1 { font-size: 1.6rem; margin: 0 0 4px; }
+h2 { font-size: 1.05rem; margin: 0 0 12px; color: var(--color-text-primary); }
+.subtitle { color: var(--color-text-secondary); margin: 0; font-size: 0.95rem; }
+
+.panel {
+  background: var(--color-surface-raised);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-card);
+  padding: 18px;
+}
+
+label { display: block; font-size: 0.82rem; color: var(--color-text-secondary); margin-bottom: 4px; }
+select, input[type="number"], input[type="text"] {
+  width: 100%;
+  background: var(--color-card);
+  color: var(--color-text-primary);
+  border: 1px solid var(--color-border);
+  border-radius: 6px;
+  padding: 8px 10px;
+  font-family: var(--font-mono);
+  font-size: 0.95rem;
+}
+input[type="range"] { width: 100%; accent-color: var(--color-reactant-primary); }
+button {
+  background: var(--color-card);
+  color: var(--color-text-primary);
+  border: 1px solid var(--color-border);
+  border-radius: 6px;
+  padding: 9px 14px;
+  font-size: 0.9rem;
+  cursor: pointer;
+  font-family: var(--font-body);
+  transition: background 0.15s, border-color 0.15s, opacity 0.15s;
+}
+button:hover:not(:disabled) { border-color: var(--color-reactant-primary); }
+button:focus-visible { outline: 2px solid var(--color-reactant-primary); outline-offset: 2px; }
+button.primary { background: var(--color-reactant-primary); color: #062231; border-color: var(--color-reactant-primary); font-weight: 600; }
+button:disabled { opacity: 0.4; cursor: not-allowed; }
+
+.row { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.row-3 { display: grid; grid-template-columns: 1fr 1fr auto; gap: 12px; align-items: end; }
+.equation { font-size: 1.4rem; margin: 6px 0 14px; min-height: 1.6em; }
+.meta { display: flex; gap: 24px; flex-wrap: wrap; font-size: 0.9rem; color: var(--color-text-secondary); }
+.meta b { color: var(--color-text-primary); font-family: var(--font-mono); }
+
+/* Stress controls */
+.stress-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+.stress-card { background: var(--color-card); border: 1px solid var(--color-border); border-radius: 8px; padding: 14px; }
+.stress-card h3 { margin: 0 0 4px; font-size: 0.95rem; }
+.stress-card .hint { font-size: 0.78rem; color: var(--color-text-muted); margin: 0 0 10px; }
+.stress-card .controls { display: flex; gap: 8px; align-items: end; }
+.stress-card .controls > div { flex: 1; }
+.temp-readout { font-family: var(--font-mono); font-size: 0.85rem; color: var(--color-text-secondary); margin-top: 6px; }
+
+/* Concentration bars */
+.bars { display: flex; align-items: stretch; gap: 14px; height: 260px; padding-top: 8px; }
+.bar-col { flex: 1; display: grid; grid-template-rows: auto 1fr auto; min-width: 0; }
+.bar-value { text-align: center; font-family: var(--font-mono); font-size: 0.82rem; color: var(--color-text-secondary); padding-bottom: 4px; }
+.bar-wrap { display: flex; align-items: flex-end; justify-content: center; }
+.bar {
+  width: 64%; min-height: 2px;
+  border-radius: var(--radius-bar) var(--radius-bar) 0 0;
+  height: 0%;
+}
+.bar.reactant { background: var(--color-reactant-primary); }
+.bar.product  { background: var(--color-product-primary); }
+.bar.pulse { box-shadow: 0 0 0 3px rgba(255,255,255,0.35); }
+.bar-label { text-align: center; font-size: 0.85rem; padding-top: 6px; }
+.bar-col.reactant .bar-label { color: var(--color-reactant-label); }
+.bar-col.product  .bar-label { color: var(--color-product-label); }
+.bar-label .tag { display: block; font-size: 0.68rem; color: var(--color-text-muted); }
+
+/* Status panel */
+.status-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 12px; }
+.stat { background: var(--color-card); border: 1px solid var(--color-border); border-radius: 8px; padding: 10px 12px; }
+.stat .k { font-size: 0.72rem; color: var(--color-text-muted); text-transform: uppercase; letter-spacing: 0.04em; }
+.stat .v { font-family: var(--font-mono); font-size: 1.05rem; margin-top: 2px; }
+.shift-right { color: var(--color-shift-right); }
+.shift-left  { color: var(--color-shift-left); }
+.shift-equilibrium { color: var(--color-equilibrium); }
+
+/* Explanation + warnings */
+.explanation { background: var(--color-card); border-left: 3px solid var(--color-reactant-primary); border-radius: 6px; padding: 12px 14px; font-size: 0.95rem; min-height: 1.5em; }
+.warnings { display: flex; flex-direction: column; gap: 8px; }
+.warning {
+  background: var(--color-warn-bg); border: 1px solid var(--color-warn-border);
+  color: #ffe9a8; border-radius: 6px; padding: 8px 12px; font-size: 0.85rem;
+}
+.warnings:empty { display: none; }
+
+.chart-wrap { position: relative; height: 320px; }
+
+.legend-note { font-size: 0.78rem; color: var(--color-text-muted); margin-top: 8px; }
+.toolbar { display: flex; gap: 10px; flex-wrap: wrap; }
+.spacer { flex: 1; }
+
+.sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0,0,0,0); border: 0; }
+
+/* Custom reaction panel */
+#customPanel { margin-top: 14px; border-top: 1px dashed var(--color-border); padding-top: 14px; }
+#customPanel.hidden { display: none; }
+.custom-error { color: var(--color-shift-left); font-size: 0.82rem; margin-top: 8px; min-height: 1em; }
+
+/* Mobile breakpoint — 768px */
+@media (max-width: 768px) {
+  .row, .row-3, .stress-grid { grid-template-columns: 1fr; }
+  .stress-card .controls { flex-direction: column; align-items: stretch; }
+  .toolbar button { flex: 1; }
+  body { padding: 16px 10px 48px; }
+}
+</style>
+</head>
+<body>
+<div class="app">
+
+  <header>
+    <h1>Le Chatelier Equilibrium Reactor</h1>
+    <p class="subtitle">Set up a reversible gas-phase reaction, apply a stress, and watch the system find a new equilibrium. Real ICE-table math, not hand-waving.</p>
+  </header>
+
+  <!-- Warnings (aria-live) -->
+  <div class="warnings" id="warnings" aria-live="polite"></div>
+
+  <!-- 1. Reaction selector -->
+  <section class="panel" aria-labelledby="rsel-h">
+    <h2 id="rsel-h">1 · Reaction</h2>
+    <div class="row">
+      <div>
+        <label for="reactionSelect">Preset reaction</label>
+        <select id="reactionSelect"></select>
+      </div>
+      <div>
+        <label for="modeToggle">Mode</label>
+        <button id="modeToggle" type="button" aria-pressed="false" style="width:100%">Advanced: define your own</button>
+      </div>
+    </div>
+    <div class="equation" id="equation" aria-hidden="true"></div>
+    <div class="meta">
+      <span>K<sub>c</sub> (at current T): <b id="metaKc">–</b></span>
+      <span>ΔH: <b id="metaDH">–</b></span>
+      <span id="metaMoles">Δn(gas): <b id="metaDn">–</b></span>
+    </div>
+
+    <!-- Custom reaction builder -->
+    <div id="customPanel" class="hidden">
+      <div class="row">
+        <div>
+          <label for="customSpecies">Species (comma-separated)</label>
+          <input type="text" id="customSpecies" value="A, B, C" />
+        </div>
+        <div>
+          <label for="customStoich">Signed stoichiometry (reactants −, products +)</label>
+          <input type="text" id="customStoich" value="-1, -1, 2" />
+        </div>
+      </div>
+      <div class="row" style="margin-top:12px">
+        <div>
+          <label for="customKc">K<sub>c</sub> at 25 °C</label>
+          <input type="number" id="customKc" value="1" step="any" min="0" />
+        </div>
+        <div>
+          <label for="customDH">ΔH (kJ/mol)</label>
+          <input type="number" id="customDH" value="-40" step="any" />
+        </div>
+      </div>
+      <div class="toolbar" style="margin-top:12px">
+        <button id="customApply" class="primary" type="button">Build reaction</button>
+      </div>
+      <div class="custom-error" id="customError" aria-live="polite"></div>
+    </div>
+  </section>
+
+  <!-- 2. Initial conditions -->
+  <section class="panel" aria-labelledby="ic-h">
+    <h2 id="ic-h">2 · Initial conditions</h2>
+    <div id="initInputs" class="row"></div>
+    <div class="toolbar" style="margin-top:14px">
+      <button id="setEquilibrium" class="primary" type="button">Set to equilibrium</button>
+      <button id="resetBtn" type="button">Reset</button>
+      <div class="spacer"></div>
+      <div class="meta" style="align-items:center">
+        <span>Q: <b id="metaQ">–</b></span>
+        <span>K<sub>c</sub>: <b id="metaKc2">–</b></span>
+      </div>
+    </div>
+  </section>
+
+  <!-- 3. Stress controls -->
+  <section class="panel" aria-labelledby="stress-h">
+    <h2 id="stress-h">3 · Apply a stress</h2>
+    <div class="stress-grid">
+      <div class="stress-card">
+        <h3>Add species</h3>
+        <p class="hint">Increase a concentration (mol/L).</p>
+        <div class="controls">
+          <div>
+            <label for="addSpecies">Species</label>
+            <select id="addSpecies"></select>
+          </div>
+          <div>
+            <label for="addAmount">Amount</label>
+            <input type="number" id="addAmount" value="0.5" step="0.1" min="0" />
+          </div>
+          <button id="addBtn" type="button">Add</button>
+        </div>
+      </div>
+
+      <div class="stress-card">
+        <h3>Remove species</h3>
+        <p class="hint">Decrease a concentration (clamped at 0).</p>
+        <div class="controls">
+          <div>
+            <label for="removeSpecies">Species</label>
+            <select id="removeSpecies"></select>
+          </div>
+          <div>
+            <label for="removeAmount">Amount</label>
+            <input type="number" id="removeAmount" value="0.3" step="0.1" min="0" />
+          </div>
+          <button id="removeBtn" type="button">Remove</button>
+        </div>
+      </div>
+
+      <div class="stress-card">
+        <h3>Change temperature</h3>
+        <p class="hint">Shifts K<sub>c</sub> via the van't Hoff equation.</p>
+        <div class="controls">
+          <div>
+            <label for="tempSlider">Temperature (K): <span id="tempLabel">298</span></label>
+            <input type="range" id="tempSlider" min="100" max="1000" step="5" value="298" />
+          </div>
+          <button id="tempBtn" type="button">Apply</button>
+        </div>
+        <div class="temp-readout" id="tempReadout"></div>
+      </div>
+
+      <div class="stress-card">
+        <h3>Change pressure / volume</h3>
+        <p class="hint">Scale volume (0.1×–5×). Compressing favors fewer gas moles.</p>
+        <div class="controls">
+          <div>
+            <label for="volSlider">New volume ratio: <span id="volLabel">1.0</span>×</label>
+            <input type="range" id="volSlider" min="0.1" max="5" step="0.1" value="1" />
+          </div>
+          <button id="volBtn" type="button">Apply</button>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 4. Concentration bars -->
+  <section class="panel" aria-labelledby="bars-h">
+    <h2 id="bars-h">4 · Concentrations (live)</h2>
+    <div class="bars" id="bars" role="img" aria-label="Concentration bar chart"></div>
+  </section>
+
+  <!-- 5. Line graph -->
+  <section class="panel" aria-labelledby="graph-h">
+    <h2 id="graph-h">5 · Concentration over time</h2>
+    <div class="chart-wrap">
+      <canvas id="lineChart" aria-label="Line graph of concentration versus stress event"></canvas>
+    </div>
+    <p class="legend-note">Vertical dashed amber lines mark each stress event.</p>
+  </section>
+
+  <!-- 6. Status -->
+  <section class="panel" aria-labelledby="status-h">
+    <h2 id="status-h">6 · System status</h2>
+    <div class="status-grid" aria-live="polite">
+      <div class="stat"><div class="k">Temperature</div><div class="v" id="stTemp">–</div></div>
+      <div class="stat"><div class="k">K<sub>c</sub></div><div class="v" id="stKc">–</div></div>
+      <div class="stat"><div class="k">Q</div><div class="v" id="stQ">–</div></div>
+      <div class="stat"><div class="k">Direction</div><div class="v" id="stShift">–</div></div>
+      <div class="stat"><div class="k">Yield (key product)</div><div class="v" id="stYield">–</div></div>
+    </div>
+  </section>
+
+  <!-- 7. Explanation -->
+  <section class="panel" aria-labelledby="exp-h">
+    <h2 id="exp-h">7 · What just happened</h2>
+    <div class="explanation" id="explanation" aria-live="polite">Pick a reaction and apply a stress to see an explanation here.</div>
+  </section>
+
+</div>
+
+<!-- =====================================================================
+     INLINED ENGINE  (mirror of engine.js — pure simulation logic)
+     ===================================================================== -->
+<script>
+(function (root, factory) {
+  const api = factory();
+  root.Engine = api;
+})(typeof self !== 'undefined' ? self : this, function () {
+  'use strict';
+  const R = 8.314, T_REF = 298.15, LARGE_KC = 1e12;
+
+  const REACTIONS = {
+    haber: { id:'haber', label:'Haber–Bosch  (ammonia synthesis)', equation:'N_2 + 3\\,H_2 \\rightleftharpoons 2\\,NH_3',
+      species:['N2','H2','NH3'], labels:{N2:'N_2',H2:'H_2',NH3:'NH_3'}, stoich:[-1,-3,2], deltaH:-92000, Kc25:977, phases:['g','g','g'], keyProduct:'NH3' },
+    contact: { id:'contact', label:'Contact process  (sulfur trioxide)', equation:'2\\,SO_2 + O_2 \\rightleftharpoons 2\\,SO_3',
+      species:['SO2','O2','SO3'], labels:{SO2:'SO_2',O2:'O_2',SO3:'SO_3'}, stoich:[-2,-1,2], deltaH:-197000, Kc25:280, phases:['g','g','g'], keyProduct:'SO3' },
+    no2: { id:'no2', label:'Brown-gas demo  (dinitrogen tetroxide)', equation:'N_2O_4 \\rightleftharpoons 2\\,NO_2',
+      species:['N2O4','NO2'], labels:{N2O4:'N_2O_4',NO2:'NO_2'}, stoich:[-1,2], deltaH:57000, Kc25:0.0059, phases:['g','g'], keyProduct:'NO2' },
+    water: { id:'water', label:'Water formation  (simplified)', equation:'H_2 + \\tfrac{1}{2}O_2 \\rightleftharpoons H_2O',
+      species:['H2','O2','H2O'], labels:{H2:'H_2',O2:'O_2',H2O:'H_2O'}, stoich:[-1,-0.5,1], deltaH:-242000, Kc25:1e40, phases:['g','g','g'], keyProduct:'H2O' },
+    co_shift: { id:'co_shift', label:'Water-gas shift', equation:'CO + H_2O \\rightleftharpoons CO_2 + H_2',
+      species:['CO','H2O','CO2','H2'], labels:{CO:'CO',H2O:'H_2O',CO2:'CO_2',H2:'H_2'}, stoich:[-1,-1,1,1], deltaH:-41000, Kc25:1.0, phases:['g','g','g','g'], keyProduct:'H2' },
+  };
+
+  function makeCustomReaction({ species, stoich, deltaH, Kc25, labels, keyProduct }) {
+    const lbl = labels || {}; species.forEach(s => { if (!(s in lbl)) lbl[s] = s; });
+    const firstProd = stoich.findIndex(c => c > 0);
+    return { id:'custom', label:'Custom reaction', equation: buildEquationTeX(species, stoich, lbl),
+      species: species.slice(), labels: lbl, stoich: stoich.slice(), deltaH, Kc25,
+      phases: species.map(() => 'g'), keyProduct: keyProduct || species[firstProd] || species[0] };
+  }
+  function buildEquationTeX(species, stoich, labels) {
+    const side = sign => species.map((s,i)=>({s,c:stoich[i]})).filter(o=>sign<0?o.c<0:o.c>0)
+      .map(o=>{ const m=Math.abs(o.c); const coeff=m===1?'':(Number.isInteger(m)?m+'\\,':fracTeX(m)+'\\,'); return coeff+(labels[o.s]||o.s); }).join(' + ');
+    return `${side(-1)} \\rightleftharpoons ${side(1)}`;
+  }
+  function fracTeX(x){ return x===0.5?'\\tfrac{1}{2}':String(x); }
+
+  function validateReaction(rxn){
+    const errors=[];
+    if(!rxn.species||rxn.species.length===0) errors.push('No species defined.');
+    if(!rxn.stoich||rxn.stoich.length!==rxn.species.length) errors.push('Stoichiometry length must match species count.');
+    else {
+      const rSum=rxn.stoich.filter(c=>c<0).reduce((a,c)=>a+Math.abs(c),0);
+      const pSum=rxn.stoich.filter(c=>c>0).reduce((a,c)=>a+c,0);
+      if(rSum===0) errors.push('Reactant side has zero total stoichiometry.');
+      if(pSum===0) errors.push('Product side has zero total stoichiometry.');
+      if(rxn.stoich.some(c=>!Number.isFinite(c))) errors.push('All stoichiometry values must be numbers.');
+    }
+    if(!(rxn.Kc25>0)) errors.push('Kc must be positive.');
+    if(!Number.isFinite(rxn.deltaH)) errors.push('ΔH must be a finite number.');
+    return { ok: errors.length===0, errors };
+  }
+
+  function vanHoff(Kc25, deltaH_J, T){ return Kc25 * Math.exp((-deltaH_J/R)*(1/T - 1/T_REF)); }
+  function vanHoffWarning(T){
+    if(T<200) return `T = ${T.toFixed(0)} K is very low — van't Hoff (constant ΔH) is unreliable here.`;
+    if(T>1500) return `T = ${T.toFixed(0)} K is very high — van't Hoff (constant ΔH) is unreliable here.`;
+    return null;
+  }
+
+  function Qofx(stoich, conc0, x){
+    let num=1, den=1;
+    for(let i=0;i<stoich.length;i++){
+      const c=conc0[i]+stoich[i]*x;
+      if(c<=0) return stoich[i]>0?0:Infinity;
+      if(stoich[i]>0) num*=Math.pow(c,stoich[i]); else if(stoich[i]<0) den*=Math.pow(c,-stoich[i]);
+    }
+    return num/den;
+  }
+  function buildKcPolynomial(rxn, conc0Map, Kc){ const c0=rxn.species.map(s=>conc0Map[s]??0); return x=>Qofx(rxn.stoich,c0,x)-Kc; }
+  function physicalBounds(stoich, conc0){
+    let xMax=Infinity, xMin=-Infinity;
+    for(let i=0;i<stoich.length;i++){
+      if(stoich[i]<0) xMax=Math.min(xMax, conc0[i]/-stoich[i]);
+      else if(stoich[i]>0) xMin=Math.max(xMin, -conc0[i]/stoich[i]);
+    }
+    return { xMin, xMax };
+  }
+  function findBracket(f, lo, hi){
+    const span=hi-lo, a=lo+span*1e-9, b=hi-span*1e-9;
+    if(!Number.isFinite(f(a))||!Number.isFinite(f(b))){
+      let aa=a, bb=b;
+      for(let k=0;k<60&&!Number.isFinite(f(aa));k++) aa+=span*1e-6;
+      for(let k=0;k<60&&!Number.isFinite(f(bb));k++) bb-=span*1e-6;
+      return { lo:aa, hi:bb };
+    }
+    return { lo:a, hi:b };
+  }
+  function bisect(f, lo, hi, tol=1e-10, maxIter=200){
+    let flo=f(lo), fhi=f(hi);
+    if(flo===0) return lo; if(fhi===0) return hi;
+    if(flo>0&&fhi>0) return lo; if(flo<0&&fhi<0) return hi;
+    let mid=lo;
+    for(let i=0;i<maxIter;i++){
+      mid=0.5*(lo+hi); const fm=f(mid);
+      if(Math.abs(fm)<tol||(hi-lo)<tol*1e-3) return mid;
+      if((fm<0)===(flo<0)){ lo=mid; flo=fm; } else { hi=mid; fhi=fm; }
+    }
+    return mid;
+  }
+  function solveEquilibrium(rxn, conc0Map, Kc){
+    const conc0=rxn.species.map(s=>conc0Map[s]??0);
+    const { xMin, xMax }=physicalBounds(rxn.stoich, conc0);
+    if(Kc>=LARGE_KC){ const x=xMax===Infinity?0:xMax; return applyExtent(rxn, conc0Map, x); }
+    const f=buildKcPolynomial(rxn, conc0Map, Kc);
+    if(Math.abs(f(0))<1e-12) return applyExtent(rxn, conc0Map, 0);
+    const { lo, hi }=findBracket(f, xMin, xMax);
+    const x=bisect(f, lo, hi);
+    return applyExtent(rxn, conc0Map, x);
+  }
+  function applyExtent(rxn, conc0Map, x){
+    const out={}; rxn.species.forEach((s,i)=>{ out[s]=Math.max(0,(conc0Map[s]??0)+rxn.stoich[i]*x); }); return out;
+  }
+
+  function computeQ(rxn, concMap){
+    let num=1, den=1;
+    for(let i=0;i<rxn.species.length;i++){
+      const c=concMap[rxn.species[i]]??0, s=rxn.stoich[i];
+      if(s>0){ if(c<=0) return 0; num*=Math.pow(c,s); }
+      else if(s<0){ if(c<=0) return Infinity; den*=Math.pow(c,-s); }
+    }
+    return num/den;
+  }
+  function shiftDirection(Q, Kc, rel=1e-6){
+    if(!Number.isFinite(Q)) return 'left';
+    if(Kc===0) return 'left';
+    const ratio=Q/Kc;
+    if(Math.abs(ratio-1)<=rel) return 'equilibrium';
+    return ratio<1?'right':'left';
+  }
+  function yieldPercent(rxn, concMap, conc0Map){
+    const key=rxn.keyProduct, ki=rxn.species.indexOf(key);
+    if(ki<0||rxn.stoich[ki]<=0) return 0;
+    const conc0=rxn.species.map(s=>conc0Map[s]??0);
+    const { xMax }=physicalBounds(rxn.stoich, conc0);
+    if(!(xMax>0)||!Number.isFinite(xMax)) return 0;
+    const maxProduct=(conc0Map[key]??0)+rxn.stoich[ki]*xMax;
+    const actual=concMap[key]??0;
+    if(maxProduct<=0) return 0;
+    return Math.max(0, Math.min(100, (actual/maxProduct)*100));
+  }
+
+  function applyAddStress(concMap, species, amount){ const o=Object.assign({},concMap); o[species]=Math.max(0,(o[species]??0)+amount); return o; }
+  function applyRemoveStress(concMap, species, amount){ const o=Object.assign({},concMap); const n=(o[species]??0)-amount; o[species]=Math.max(0,n); o.__clamped=n<0; return o; }
+  function applyTemperatureStress(rxn, newT){ return { newKc: vanHoff(rxn.Kc25, rxn.deltaH, newT), warning: vanHoffWarning(newT) }; }
+  function applyPressureStress(concMap, volumeRatio){ const o={}; for(const k in concMap){ if(k.startsWith('__')) continue; o[k]=concMap[k]/volumeRatio; } return o; }
+
+  function snapshotState(state){ return { time: state.history.length, concentrations: Object.assign({}, state.concentrations), T: state.temperature, Kc: state.Kc }; }
+  function logStress(state, label){ state.stressLog.push({ time: state.history.length, label }); }
+
+  function buildExplanation(rxn, stressType, Q_before, Kc, shiftDir, detail={}){
+    const dirPhrase = shiftDir==='right' ? 'shifted right (toward products)' : shiftDir==='left' ? 'shifted left (toward reactants)' : 'stayed at equilibrium';
+    const lbl = s => (rxn.labels&&rxn.labels[s] ? prettyLabel(rxn.labels[s]) : s);
+    const cmp = !Number.isFinite(Q_before) ? 'Q was effectively infinite (a reactant was depleted)' : Q_before<Kc ? 'Q dropped below Kc' : Q_before>Kc ? 'Q rose above Kc' : 'Q equalled Kc';
+    switch(stressType){
+      case 'add': return `Adding ${lbl(detail.species)} changed Q. ${cmp}, so the system ${dirPhrase} to consume the added ${lbl(detail.species)} until Q = Kc again.`;
+      case 'remove': return `Removing ${lbl(detail.species)} changed Q. ${cmp}, so the system ${dirPhrase} to partially restore ${lbl(detail.species)} until Q = Kc again.`;
+      case 'temperature': {
+        const endo=rxn.deltaH>0, hotter=detail.newT>detail.oldT, heatSide=endo?'a reactant':'a product';
+        return `Temperature changed from ${detail.oldT} K to ${detail.newT} K. The forward reaction is ${endo?'endothermic':'exothermic'}, so heat behaves like ${heatSide}. ${hotter?'Heating':'Cooling'} set Kc to ${fmtKc(Kc)}, and the system ${dirPhrase}.`;
+      }
+      case 'pressure': {
+        const nR=sumSide(rxn,-1), nP=sumSide(rxn,1), compressed=detail.volumeRatio<1;
+        let where;
+        if(nR===nP) where='Both sides have equal moles of gas, so pressure has no net effect.';
+        else { const favored = compressed ? (nP<nR?'products':'reactants') : (nP<nR?'reactants':'products'); where=`${compressed?'Compressing':'Expanding'} the gas favors the side with ${compressed?'fewer':'more'} moles (${favored}).`; }
+        return `Volume changed to ${detail.volumeRatio}× the original. ${where} The system ${dirPhrase}.`;
+      }
+      default: return `The system ${dirPhrase}.`;
+    }
+  }
+  function sumSide(rxn, sign){ return rxn.stoich.filter(c=>sign<0?c<0:c>0).reduce((a,c)=>a+Math.abs(c),0); }
+  function prettyLabel(tex){ return tex.replace(/\\,/g,'').replace(/[{}]/g,'').replace(/\\tfrac12/g,'½').replace(/_/g,''); }
+  function fmtKc(Kc){ if(Kc===0) return '0'; if(Kc<1e-3||Kc>=1e4) return Kc.toExponential(2); return Kc.toPrecision(3); }
+
+  return { R, T_REF, LARGE_KC, REACTIONS, makeCustomReaction, buildEquationTeX, validateReaction,
+    vanHoff, vanHoffWarning, Qofx, buildKcPolynomial, physicalBounds, findBracket, bisect,
+    solveEquilibrium, applyExtent, computeQ, shiftDirection, yieldPercent,
+    applyAddStress, applyRemoveStress, applyTemperatureStress, applyPressureStress,
+    snapshotState, logStress, buildExplanation, sumSide, fmtKc, prettyLabel };
+});
+</script>
+
+<!-- =====================================================================
+     APP  — state, animation, chart, UI wiring, init
+     ===================================================================== -->
+<script>
+(function () {
+  'use strict';
+  const E = window.Engine;
+
+  // ---- formatting helpers (P-07: no raw floats) ---------------------
+  const fmtConc = x => (x === 0 ? '0.000' : Math.abs(x) < 1e-3 ? x.toExponential(2) : x.toFixed(3));
+  const fmtKc   = E.fmtKc;
+  const fmtQ    = x => (!Number.isFinite(x) ? '∞' : x === 0 ? '0' : (x < 1e-3 || x >= 1e4) ? x.toExponential(2) : x.toPrecision(3));
+
+  // Default starting concentrations per preset reaction
+  const DEFAULT_CONC = {
+    haber:   { N2: 1.0, H2: 3.0, NH3: 0 },
+    contact: { SO2: 1.0, O2: 1.0, SO3: 0 },
+    no2:     { N2O4: 1.0, NO2: 0 },
+    water:   { H2: 2.0, O2: 1.0, H2O: 0 },
+    co_shift:{ CO: 1.0, H2O: 1.0, CO2: 0, H2: 0 },
+  };
+
+  // ---- application state -------------------------------------------
+  const state = {
+    reaction: null,
+    temperature: 298,
+    volume: 1.0,
+    concentrations: {},
+    initialConc: {},      // starting conc used for yield baseline
+    history: [],
+    stressLog: [],
+    isAnimating: false,
+    Kc: null,
+  };
+
+  // ---- DOM refs -----------------------------------------------------
+  const $ = id => document.getElementById(id);
+  const els = {
+    reactionSelect: $('reactionSelect'), modeToggle: $('modeToggle'),
+    equation: $('equation'), metaKc: $('metaKc'), metaDH: $('metaDH'), metaDn: $('metaDn'),
+    customPanel: $('customPanel'), customSpecies: $('customSpecies'), customStoich: $('customStoich'),
+    customKc: $('customKc'), customDH: $('customDH'), customApply: $('customApply'), customError: $('customError'),
+    initInputs: $('initInputs'), setEquilibrium: $('setEquilibrium'), resetBtn: $('resetBtn'),
+    metaQ: $('metaQ'), metaKc2: $('metaKc2'),
+    addSpecies: $('addSpecies'), addAmount: $('addAmount'), addBtn: $('addBtn'),
+    removeSpecies: $('removeSpecies'), removeAmount: $('removeAmount'), removeBtn: $('removeBtn'),
+    tempSlider: $('tempSlider'), tempLabel: $('tempLabel'), tempBtn: $('tempBtn'), tempReadout: $('tempReadout'),
+    volSlider: $('volSlider'), volLabel: $('volLabel'), volBtn: $('volBtn'),
+    bars: $('bars'), lineChart: $('lineChart'),
+    stTemp: $('stTemp'), stKc: $('stKc'), stQ: $('stQ'), stShift: $('stShift'), stYield: $('stYield'),
+    explanation: $('explanation'), warnings: $('warnings'),
+  };
+
+  // ---- KaTeX helpers ------------------------------------------------
+  function renderTeX(el, tex) {
+    if (window.katex) { try { katex.render(tex, el, { throwOnError: false }); return; } catch (e) {} }
+    el.textContent = E.prettyLabel(tex);
+  }
+  function speciesLabel(s) {
+    const tex = (state.reaction.labels && state.reaction.labels[s]) || s;
+    const span = document.createElement('span');
+    renderTeX(span, tex);
+    return span;
+  }
+
+  // ---- warnings -----------------------------------------------------
+  const warningSet = new Map(); // key -> message (deduped, transient ones cleared each action)
+  function setWarnings(list) {
+    els.warnings.innerHTML = '';
+    list.filter(Boolean).forEach(msg => {
+      const d = document.createElement('div');
+      d.className = 'warning';
+      d.textContent = msg;
+      els.warnings.appendChild(d);
+    });
+  }
+
+  // =====================================================================
+  // Phase 4 — animation:  animateBars(from, to, duration, easing, onFrame, onDone)
+  // =====================================================================
+  const easeOutCubic = t => 1 - Math.pow(1 - t, 3);
+  let activeAnim = null;
+
+  function animateBars(fromConc, toConc, duration, easing, onFrame, onDone) {
+    if (activeAnim) { cancelAnimationFrame(activeAnim.raf); activeAnim.onDone && activeAnim.onDone(true); } // A-04 snap previous
+    const species = state.reaction.species;
+    const start = performance.now();
+    const anim = { onDone };
+    function frame(now) {
+      const t = Math.min(1, (now - start) / duration);
+      const e = easing(t);
+      const cur = {};
+      species.forEach(s => { cur[s] = (fromConc[s] ?? 0) + ((toConc[s] ?? 0) - (fromConc[s] ?? 0)) * e; });
+      onFrame(cur, t);
+      if (t < 1) { anim.raf = requestAnimationFrame(frame); }
+      else { activeAnim = null; onDone && onDone(false); }
+    }
+    activeAnim = anim;
+    anim.raf = requestAnimationFrame(frame);
+  }
+
+  // =====================================================================
+  // Concentration bars
+  // =====================================================================
+  function buildBars() {
+    els.bars.innerHTML = '';
+    state.reaction.species.forEach((s, i) => {
+      const isProduct = state.reaction.stoich[i] > 0;
+      const col = document.createElement('div');
+      col.className = 'bar-col ' + (isProduct ? 'product' : 'reactant');
+      col.dataset.species = s;
+
+      const val = document.createElement('div'); val.className = 'bar-value'; val.id = 'barval-' + s;
+      const wrap = document.createElement('div'); wrap.className = 'bar-wrap';
+      const bar = document.createElement('div'); bar.className = 'bar ' + (isProduct ? 'product' : 'reactant'); bar.id = 'bar-' + s;
+      wrap.appendChild(bar);
+      const label = document.createElement('div'); label.className = 'bar-label';
+      label.appendChild(speciesLabel(s));
+      const tag = document.createElement('span'); tag.className = 'tag'; tag.textContent = isProduct ? 'product' : 'reactant';
+      label.appendChild(tag);
+
+      col.appendChild(val); col.appendChild(wrap); col.appendChild(label);
+      els.bars.appendChild(col);
+    });
+  }
+
+  function barScale(conc) {
+    const vals = state.reaction.species.map(s => conc[s] ?? 0);
+    const peak = Math.max(...vals, ...Object.values(state.initialConc), 0.5);
+    return peak * 1.1;
+  }
+
+  function renderBars(conc) {
+    const scale = barScale(conc);
+    state.reaction.species.forEach(s => {
+      const v = conc[s] ?? 0;
+      const bar = $('bar-' + s), val = $('barval-' + s);
+      if (bar) bar.style.height = Math.max(0, Math.min(100, (v / scale) * 100)) + '%';
+      if (val) val.textContent = fmtConc(v);
+    });
+    els.bars.setAttribute('aria-label',
+      'Concentrations: ' + state.reaction.species.map(s => `${E.prettyLabel(state.reaction.labels[s] || s)} ${fmtConc(conc[s] ?? 0)} molar`).join(', '));
+  }
+
+  function pulseBars(fromConc, toConc) { // A-05 color pulse on change
+    state.reaction.species.forEach(s => {
+      const bar = $('bar-' + s);
+      if (!bar) return;
+      if (Math.abs((toConc[s] ?? 0) - (fromConc[s] ?? 0)) > 1e-4) {
+        bar.classList.add('pulse');
+        setTimeout(() => bar.classList.remove('pulse'), 600);
+      }
+    });
+  }
+
+  // =====================================================================
+  // Phase 5 — Chart.js line graph
+  // =====================================================================
+  let chart = null;
+  const SPECIES_COLOR = (i, isProduct) => {
+    // distinct hues but keep reactant/product family readable
+    const reactantHues = ['#4fc3f7', '#26c6da', '#5c6bc0', '#42a5f5'];
+    const productHues  = ['#ff7043', '#ffa726', '#ec407a', '#ab47bc'];
+    return isProduct ? productHues[i % productHues.length] : reactantHues[i % reactantHues.length];
+  };
+
+  const stressLinePlugin = {
+    id: 'stressLines',
+    afterDraw(c) {
+      const marks = c.$stress || [];
+      const { ctx, chartArea, scales } = c;
+      if (!chartArea) return;
+      marks.forEach(m => {
+        const x = scales.x.getPixelForValue(m.time);
+        if (x == null || isNaN(x)) return;
+        ctx.save();
+        ctx.strokeStyle = getCss('--color-stress-marker');
+        ctx.setLineDash([5, 4]); ctx.lineWidth = 1.5;
+        ctx.beginPath(); ctx.moveTo(x, chartArea.top); ctx.lineTo(x, chartArea.bottom); ctx.stroke();
+        ctx.setLineDash([]);
+        ctx.fillStyle = getCss('--color-stress-marker');
+        ctx.font = '10px ' + getCss('--font-body');
+        ctx.translate(x + 3, chartArea.top + 4); ctx.rotate(Math.PI / 2);
+        ctx.fillText(m.label, 0, 0);
+        ctx.restore();
+      });
+    }
+  };
+
+  function getCss(varName) {
+    return getComputedStyle(document.documentElement).getPropertyValue(varName).trim() || '#fff';
+  }
+
+  function initChart() {
+    if (typeof window.Chart === 'undefined') { // CDN unavailable — degrade gracefully
+      els.lineChart.parentElement.innerHTML = '<p class="legend-note">Line graph unavailable (Chart.js failed to load). All other features still work.</p>';
+      return;
+    }
+    if (chart) { chart.destroy(); chart = null; }
+    const ctx = els.lineChart.getContext('2d');
+    chart = new Chart(ctx, {
+      type: 'line',
+      data: { labels: [], datasets: [] },
+      options: {
+        responsive: true, maintainAspectRatio: false,
+        animation: { duration: 400 },
+        interaction: { mode: 'index', intersect: false },
+        scales: {
+          x: { title: { display: true, text: 'Stress event', color: getCss('--color-text-secondary') },
+               ticks: { color: getCss('--color-text-muted') }, grid: { color: getCss('--color-border') } },
+          y: { title: { display: true, text: 'Concentration (mol/L)', color: getCss('--color-text-secondary') },
+               ticks: { color: getCss('--color-text-muted') }, grid: { color: getCss('--color-border') }, beginAtZero: true },
+        },
+        plugins: { legend: { labels: { color: getCss('--color-text-primary') } } },
+      },
+      plugins: [stressLinePlugin],
+    });
+    if (state.reaction) rebuildDatasets();
+  }
+
+  function rebuildDatasets() {
+    if (!chart || !state.reaction) return;
+    chart.data.datasets = state.reaction.species.map((s, i) => ({
+      label: E.prettyLabel(state.reaction.labels[s] || s),
+      data: [], borderColor: SPECIES_COLOR(i, state.reaction.stoich[i] > 0),
+      backgroundColor: SPECIES_COLOR(i, state.reaction.stoich[i] > 0),
+      tension: 0.25, pointRadius: 2, borderWidth: 2,
+    }));
+    chart.data.labels = [];
+    chart.$stress = [];
+    chart.update();
+  }
+
+  function updateChart() {
+    if (!chart) return;
+    chart.data.labels = state.history.map(h => h.time);
+    state.reaction.species.forEach((s, i) => {
+      chart.data.datasets[i].data = state.history.map(h => h.concentrations[s] ?? null);
+    });
+    chart.$stress = state.stressLog.slice();
+    chart.update();
+    els.lineChart.setAttribute('aria-label',
+      `Line graph: ${state.history.length} recorded points across ${state.stressLog.length} stress events. ` +
+      state.reaction.species.map(s => `${E.prettyLabel(state.reaction.labels[s] || s)} now ${fmtConc(state.concentrations[s] ?? 0)} molar`).join(', '));
+  }
+
+  // =====================================================================
+  // Status + explanation
+  // =====================================================================
+  function updateStatus() {
+    const Q = E.computeQ(state.reaction, state.concentrations);
+    const dir = E.shiftDirection(Q, state.Kc);
+    els.stTemp.textContent = `${state.temperature} K  (${(state.temperature - 273.15).toFixed(0)} °C)`;
+    els.stKc.textContent = fmtKc(state.Kc);
+    els.stQ.textContent = fmtQ(Q);
+    els.stShift.textContent = dir === 'right' ? '→ favors products' : dir === 'left' ? '← favors reactants' : 'at equilibrium';
+    els.stShift.className = 'v shift-' + dir;
+    els.stYield.textContent = E.yieldPercent(state.reaction, state.concentrations, state.initialConc).toFixed(1) + ' %';
+    els.metaQ.textContent = fmtQ(Q);
+    els.metaKc2.textContent = fmtKc(state.Kc);
+  }
+
+  // =====================================================================
+  // Core: record a snapshot into history
+  // =====================================================================
+  function record() {
+    state.history.push(E.snapshotState(state));
+    updateChart();
+  }
+
+  // Run a stress: snapshot baseline, apply, solve, animate, record, explain
+  function runStress(stressType, mutate, detail) {
+    if (state.isAnimating) return;
+    const before = Object.assign({}, state.concentrations);
+    const Q_before_post = (() => { // Q right after the perturbation but before re-solve
+      const perturbed = mutate(Object.assign({}, state.concentrations));
+      return { perturbed, Q: E.computeQ(state.reaction, perturbed) };
+    })();
+    const perturbed = Q_before_post.perturbed;
+    const clamped = perturbed.__clamped;
+    delete perturbed.__clamped;
+
+    const target = E.solveEquilibrium(state.reaction, perturbed, state.Kc);
+    const dir = E.shiftDirection(Q_before_post.Q, state.Kc);
+
+    setControlsEnabled(false);
+    state.isAnimating = true;
+    pulseBars(before, target);
+    animateBars(before, target, 800, easeOutCubic,
+      cur => renderBars(cur),
+      (interrupted) => {
+        state.concentrations = target;
+        renderBars(target);
+        if (interrupted) return; // a newer animation took over; it will finalize
+        state.isAnimating = false;
+        setControlsEnabled(true);
+        E.logStress(state, detail.label);
+        record();
+        updateStatus();
+        els.explanation.textContent = E.buildExplanation(state.reaction, stressType, Q_before_post.Q, state.Kc, dir, detail);
+        const warns = [];
+        if (clamped) warns.push('A concentration hit 0 and was clamped — you removed more than was present.');
+        const vhw = E.vanHoffWarning(state.temperature);
+        if (vhw) warns.push(vhw);
+        setWarnings(warns);
+      });
+  }
+
+  function setControlsEnabled(on) {
+    [els.addBtn, els.removeBtn, els.tempBtn, els.volBtn, els.setEquilibrium, els.reactionSelect, els.customApply]
+      .forEach(b => { if (b) b.disabled = !on; });
+  }
+
+  // =====================================================================
+  // Reaction loading / reset
+  // =====================================================================
+  function loadReaction(rxn, initialConc) {
+    state.reaction = rxn;
+    state.temperature = 298;
+    state.volume = 1.0;
+    state.Kc = E.vanHoff(rxn.Kc25, rxn.deltaH, state.temperature);
+    state.concentrations = Object.assign({}, initialConc);
+    state.initialConc = Object.assign({}, initialConc);
+    state.history = [];
+    state.stressLog = [];
+    state.isAnimating = false;
+
+    renderTeX(els.equation, rxn.equation);
+    els.metaKc.textContent = fmtKc(state.Kc);
+    els.metaDH.textContent = (rxn.deltaH / 1000).toFixed(0) + ' kJ/mol';
+    const dn = E.sumSide(rxn, 1) - E.sumSide(rxn, -1);
+    els.metaDn.textContent = (dn > 0 ? '+' : '') + dn;
+
+    els.tempSlider.value = 298; els.tempLabel.textContent = '298';
+    els.volSlider.value = 1; els.volLabel.textContent = '1.0';
+    updateTempReadout();
+
+    buildInitInputs();
+    populateSpeciesSelects();
+    buildBars();
+    renderBars(state.concentrations);
+    rebuildDatasets();
+    record();
+    updateStatus();
+    els.explanation.textContent = 'Reaction loaded. Adjust initial conditions or apply a stress.';
+    setWarnings([E.vanHoffWarning(state.temperature)].filter(Boolean));
+    setControlsEnabled(true);
+  }
+
+  function buildInitInputs() {
+    els.initInputs.innerHTML = '';
+    state.reaction.species.forEach(s => {
+      const wrap = document.createElement('div');
+      const label = document.createElement('label');
+      label.htmlFor = 'init-' + s;
+      const lspan = speciesLabel(s);
+      label.appendChild(document.createTextNode('['));
+      label.appendChild(lspan);
+      label.appendChild(document.createTextNode(']₀  (mol/L)'));
+      const input = document.createElement('input');
+      input.type = 'number'; input.id = 'init-' + s; input.step = '0.1'; input.min = '0';
+      input.value = (state.initialConc[s] ?? 0);
+      input.addEventListener('input', () => {
+        const v = Math.max(0, parseFloat(input.value) || 0);
+        state.concentrations[s] = v;
+        state.initialConc[s] = v;
+        renderBars(state.concentrations);
+        updateStatus();
+      });
+      wrap.appendChild(label); wrap.appendChild(input);
+      els.initInputs.appendChild(wrap);
+    });
+  }
+
+  function populateSpeciesSelects() {
+    [els.addSpecies, els.removeSpecies].forEach(sel => {
+      sel.innerHTML = '';
+      state.reaction.species.forEach(s => {
+        const opt = document.createElement('option');
+        opt.value = s; opt.textContent = E.prettyLabel(state.reaction.labels[s] || s);
+        sel.appendChild(opt);
+      });
+    });
+  }
+
+  function updateTempReadout() {
+    const T = parseInt(els.tempSlider.value, 10);
+    const Kc = E.vanHoff(state.reaction.Kc25, state.reaction.deltaH, T);
+    els.tempReadout.textContent = `Kc at ${T} K would be ${fmtKc(Kc)}  (${(T - 273.15).toFixed(0)} °C)`;
+  }
+
+  // =====================================================================
+  // Phase 3 — UI wiring
+  // =====================================================================
+  function wireUI() {
+    // reaction dropdown
+    Object.values(E.REACTIONS).forEach(r => {
+      const opt = document.createElement('option');
+      opt.value = r.id; opt.textContent = r.label;
+      els.reactionSelect.appendChild(opt);
+    });
+    els.reactionSelect.value = 'no2'; // default simplest
+
+    els.reactionSelect.addEventListener('change', () => {
+      const id = els.reactionSelect.value;
+      loadReaction(E.REACTIONS[id], DEFAULT_CONC[id]);
+    });
+
+    // custom mode toggle
+    let customOn = false;
+    els.modeToggle.addEventListener('click', () => {
+      customOn = !customOn;
+      els.modeToggle.setAttribute('aria-pressed', String(customOn));
+      els.modeToggle.textContent = customOn ? 'Use preset reactions' : 'Advanced: define your own';
+      els.customPanel.classList.toggle('hidden', !customOn);
+      els.reactionSelect.disabled = customOn;
+    });
+
+    els.customApply.addEventListener('click', applyCustomReaction);
+
+    // initial conditions
+    els.setEquilibrium.addEventListener('click', () => {
+      // jump straight to equilibrium, no animation
+      const eq = E.solveEquilibrium(state.reaction, state.concentrations, state.Kc);
+      state.concentrations = eq;
+      // sync inputs
+      state.reaction.species.forEach(s => { const inp = $('init-' + s); if (inp) inp.value = fmtConc(eq[s]); });
+      renderBars(eq);
+      E.logStress(state, 'set eq');
+      record();
+      updateStatus();
+      els.explanation.textContent = 'Jumped directly to the equilibrium position for the current conditions (no stress applied).';
+    });
+
+    els.resetBtn.addEventListener('click', () => {
+      const id = state.reaction.id === 'custom' ? null : state.reaction.id;
+      if (id) loadReaction(E.REACTIONS[id], DEFAULT_CONC[id]);
+      else loadReaction(state.reaction, state.initialConc);
+    });
+
+    // stress: add
+    els.addBtn.addEventListener('click', () => {
+      const sp = els.addSpecies.value, amt = Math.max(0, parseFloat(els.addAmount.value) || 0);
+      if (amt <= 0) return;
+      runStress('add', c => E.applyAddStress(c, sp, amt), { species: sp, label: '+' + amt + ' ' + E.prettyLabel(state.reaction.labels[sp] || sp) });
+    });
+
+    // stress: remove
+    els.removeBtn.addEventListener('click', () => {
+      const sp = els.removeSpecies.value, amt = Math.max(0, parseFloat(els.removeAmount.value) || 0);
+      if (amt <= 0) return;
+      runStress('remove', c => E.applyRemoveStress(c, sp, amt), { species: sp, label: '−' + amt + ' ' + E.prettyLabel(state.reaction.labels[sp] || sp) });
+    });
+
+    // stress: temperature
+    els.tempSlider.addEventListener('input', () => {
+      els.tempLabel.textContent = els.tempSlider.value;
+      updateTempReadout();
+    });
+    els.tempBtn.addEventListener('click', () => {
+      const newT = parseInt(els.tempSlider.value, 10);
+      if (newT === state.temperature) return;
+      const oldT = state.temperature;
+      const { newKc } = E.applyTemperatureStress(state.reaction, newT);
+      state.temperature = newT;
+      state.Kc = newKc;
+      els.metaKc.textContent = fmtKc(newKc);
+      runStress('temperature', c => Object.assign({}, c), { oldT, newT, label: newT + ' K' });
+    });
+
+    // stress: pressure / volume
+    els.volSlider.addEventListener('input', () => { els.volLabel.textContent = parseFloat(els.volSlider.value).toFixed(1); });
+    els.volBtn.addEventListener('click', () => {
+      const ratio = parseFloat(els.volSlider.value);
+      if (Math.abs(ratio - 1) < 1e-9) return;
+      state.volume = state.volume * ratio;
+      runStress('pressure', c => E.applyPressureStress(c, ratio), { volumeRatio: ratio, label: ratio + '× vol' });
+      // reset slider to 1 for the next relative change
+      els.volSlider.value = 1; els.volLabel.textContent = '1.0';
+    });
+  }
+
+  function applyCustomReaction() {
+    els.customError.textContent = '';
+    const species = els.customSpecies.value.split(',').map(s => s.trim()).filter(Boolean);
+    const stoich = els.customStoich.value.split(',').map(s => parseFloat(s.trim()));
+    const Kc25 = parseFloat(els.customKc.value);
+    const deltaH = parseFloat(els.customDH.value) * 1000;
+
+    if (species.length !== stoich.length) {
+      els.customError.textContent = `Species count (${species.length}) must match stoichiometry count (${stoich.length}).`;
+      return;
+    }
+    let rxn;
+    try { rxn = E.makeCustomReaction({ species, stoich, deltaH, Kc25 }); }
+    catch (e) { els.customError.textContent = 'Could not build reaction: ' + e.message; return; }
+    const v = E.validateReaction(rxn);
+    if (!v.ok) { els.customError.textContent = v.errors.join('  '); return; }
+
+    const init = {}; species.forEach((s, i) => { init[s] = stoich[i] < 0 ? 1.0 : 0; });
+    loadReaction(rxn, init);
+    els.customError.textContent = '';
+  }
+
+  // =====================================================================
+  // Init
+  // =====================================================================
+  function start() {
+    wireUI();
+    initChart();
+    loadReaction(E.REACTIONS.no2, DEFAULT_CONC.no2);
+  }
+
+  // Chart.js + KaTeX are deferred; wait for window load so globals exist.
+  window.addEventListener('load', start);
+})();
+</script>
+</body>
+</html>
