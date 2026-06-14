@@ -13,154 +13,156 @@
 <script defer src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js" crossorigin="anonymous" referrerpolicy="no-referrer"></script>
 
 <style>
-/* =====================================================================
-   Design tokens — FINALIZED (dark theme). See CLAUDE.md Design section.
-   All component styles reference only these variables.
-   ===================================================================== */
-:root {
-  --color-reactant-primary:   #4fc3f7;
-  --color-reactant-label:     #b3e5fc;
-  --color-product-primary:    #ff7043;
-  --color-product-label:      #ffccbc;
-  --color-stress-marker:      #ffd54f;
-  --color-shift-right:        #66bb6a;
-  --color-shift-left:         #ef5350;
-  --color-equilibrium:        #90a4ae;
-  --color-surface:            #1a1a2e;
-  --color-surface-raised:     #16213e;
-  --color-card:               #0f3460;
-  --color-border:             #2a3a5e;
-  --color-text-primary:       #e0e0e0;
-  --color-text-secondary:     #a7b0c0;
-  --color-text-muted:         #6b7689;
-  --color-warn-bg:            #4a3a10;
-  --color-warn-border:        #ffd54f;
-  --radius-card:              10px;
-  --radius-bar:               4px;
-  --font-body:                system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
-  --font-mono:                "SF Mono", "Cascadia Code", Consolas, "Courier New", monospace;
-}
+/* ===================================================================
+   Le Chatelier Equilibrium Reactor  --  stylesheet
+   hand-written, no frameworks. Win95 / Netscape-era look.
+   keep the class names, the javascript needs 'em.
+   =================================================================== */
 
 * { box-sizing: border-box; }
-html, body { margin: 0; padding: 0; }
+
 body {
-  background: var(--color-surface);
-  color: var(--color-text-primary);
-  font-family: var(--font-body);
-  line-height: 1.5;
-  padding: 24px 16px 64px;
+  background: #008080;                       /* classic teal desktop */
+  color: #000000;
+  font-family: "Times New Roman", Times, serif;
+  font-size: 16px;
+  margin: 0;
+  padding: 16px 8px 36px 8px;
 }
-.app { max-width: 880px; margin: 0 auto; display: flex; flex-direction: column; gap: 20px; }
 
-h1 { font-size: 1.6rem; margin: 0 0 4px; }
-h2 { font-size: 1.05rem; margin: 0 0 12px; color: var(--color-text-primary); }
-.subtitle { color: var(--color-text-secondary); margin: 0; font-size: 0.95rem; }
+/* everything lives in one fixed-width column, like we used to do */
+.app { width: 760px; max-width: 100%; margin: 0 auto; }
 
+/* ---- the title up top ---- */
+header {
+  background: #c0c0c0;
+  border: 3px ridge #ffffff;
+  padding: 10px 12px;
+  margin-bottom: 14px;
+  text-align: center;
+}
+h1 {
+  font-family: Arial, Helvetica, sans-serif;
+  font-size: 26px; color: #000080;
+  margin: 0 0 4px 0; letter-spacing: 1px;
+}
+.subtitle { margin: 0; font-style: italic; font-size: 14px; color: #333333; }
+
+/* ---- each section is a little grey dialog box ---- */
 .panel {
-  background: var(--color-surface-raised);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-card);
-  padding: 18px;
+  background: #c0c0c0;
+  border: 2px outset #ffffff;
+  padding: 10px 12px 14px 12px;
+  margin-bottom: 14px;
 }
+/* navy "title bar" headings, bled out to the panel edges */
+h2 {
+  font-family: Arial, Helvetica, sans-serif; font-size: 14px;
+  color: #ffffff; background: #000080;
+  padding: 3px 7px; margin: -10px -12px 12px -12px;
+  border-bottom: 1px solid #000040;
+}
+h3 { font-family: Arial, Helvetica, sans-serif; font-size: 13px; color: #000080; margin: 0 0 4px 0; }
 
-label { display: block; font-size: 0.82rem; color: var(--color-text-secondary); margin-bottom: 4px; }
+/* ---- form bits: white inset fields, beveled grey buttons ---- */
+label { display: block; font-size: 13px; color: #000000; margin-bottom: 3px; }
 select, input[type="number"], input[type="text"] {
-  width: 100%;
-  background: var(--color-card);
-  color: var(--color-text-primary);
-  border: 1px solid var(--color-border);
-  border-radius: 6px;
-  padding: 8px 10px;
-  font-family: var(--font-mono);
-  font-size: 0.95rem;
+  width: 100%; background: #ffffff; color: #000000;
+  border: 2px inset #ffffff; padding: 3px 4px;
+  font-family: "Courier New", Courier, monospace; font-size: 14px;
 }
-input[type="range"] { width: 100%; accent-color: var(--color-reactant-primary); }
+input[type="range"] { width: 100%; }
 button {
-  background: var(--color-card);
-  color: var(--color-text-primary);
-  border: 1px solid var(--color-border);
-  border-radius: 6px;
-  padding: 9px 14px;
-  font-size: 0.9rem;
+  background: #c0c0c0; color: #000000;
+  border: 2px outset #ffffff; padding: 3px 12px;
+  font-family: Arial, Helvetica, sans-serif; font-size: 13px;
   cursor: pointer;
-  font-family: var(--font-body);
-  transition: background 0.15s, border-color 0.15s, opacity 0.15s;
 }
-button:hover:not(:disabled) { border-color: var(--color-reactant-primary); }
-button:focus-visible { outline: 2px solid var(--color-reactant-primary); outline-offset: 2px; }
-button.primary { background: var(--color-reactant-primary); color: #062231; border-color: var(--color-reactant-primary); font-weight: 600; }
-button:disabled { opacity: 0.4; cursor: not-allowed; }
+button:active:not(:disabled) { border-style: inset; }        /* push-in effect */
+button.primary { font-weight: bold; }
+button:disabled { color: #808080; cursor: default; }
 
-.row { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
-.row-3 { display: grid; grid-template-columns: 1fr 1fr auto; gap: 12px; align-items: end; }
-.equation { font-size: 1.4rem; margin: 6px 0 14px; min-height: 1.6em; }
-.meta { display: flex; gap: 24px; flex-wrap: wrap; font-size: 0.9rem; color: var(--color-text-secondary); }
-.meta b { color: var(--color-text-primary); font-family: var(--font-mono); }
+/* ---- generic column rows ---- */
+.row { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.row-3 { display: grid; grid-template-columns: 1fr 1fr auto; gap: 10px; align-items: end; }
 
-/* Stress controls */
-.stress-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
-.stress-card { background: var(--color-card); border: 1px solid var(--color-border); border-radius: 8px; padding: 14px; }
-.stress-card h3 { margin: 0 0 4px; font-size: 0.95rem; }
-.stress-card .hint { font-size: 0.78rem; color: var(--color-text-muted); margin: 0 0 10px; }
-.stress-card .controls { display: flex; gap: 8px; align-items: end; }
+.equation { font-size: 22px; margin: 8px 0 12px 0; min-height: 1.4em; text-align: center; }
+
+.meta { font-size: 13px; color: #000000; }
+.meta span { display: inline-block; margin-right: 18px; }
+.meta b { font-family: "Courier New", Courier, monospace; color: #000080; }
+
+/* ---- stress controls ---- */
+.stress-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.stress-card { background: #c0c0c0; border: 2px groove #ffffff; padding: 10px; }
+.stress-card .hint { font-size: 12px; color: #333333; font-style: italic; margin: 0 0 8px 0; }
+.stress-card .controls { display: flex; gap: 6px; align-items: end; }
 .stress-card .controls > div { flex: 1; }
-.temp-readout { font-family: var(--font-mono); font-size: 0.85rem; color: var(--color-text-secondary); margin-top: 6px; }
+.temp-readout { font-family: "Courier New", Courier, monospace; font-size: 12px; color: #000080; margin-top: 6px; }
 
-/* Concentration bars */
-.bars { display: flex; align-items: stretch; gap: 14px; height: 260px; padding-top: 8px; }
-.bar-col { flex: 1; display: grid; grid-template-rows: auto 1fr auto; min-width: 0; }
-.bar-value { text-align: center; font-family: var(--font-mono); font-size: 0.82rem; color: var(--color-text-secondary); padding-bottom: 4px; }
-.bar-wrap { display: flex; align-items: flex-end; justify-content: center; }
-.bar {
-  width: 64%; min-height: 2px;
-  border-radius: var(--radius-bar) var(--radius-bar) 0 0;
-  height: 0%;
+/* ---- concentration bars (drawn with plain divs) ---- */
+.bars {
+  display: flex; align-items: stretch; gap: 12px; height: 260px;
+  background: #ffffff; border: 2px inset #ffffff; padding: 8px 8px 0 8px;
 }
-.bar.reactant { background: var(--color-reactant-primary); }
-.bar.product  { background: var(--color-product-primary); }
-.bar.pulse { box-shadow: 0 0 0 3px rgba(255,255,255,0.35); }
-.bar-label { text-align: center; font-size: 0.85rem; padding-top: 6px; }
-.bar-col.reactant .bar-label { color: var(--color-reactant-label); }
-.bar-col.product  .bar-label { color: var(--color-product-label); }
-.bar-label .tag { display: block; font-size: 0.68rem; color: var(--color-text-muted); }
+.bar-col { flex: 1; display: grid; grid-template-rows: auto 1fr auto; min-width: 0; }
+.bar-value { text-align: center; font-family: "Courier New", Courier, monospace; font-size: 12px; color: #000000; padding-bottom: 3px; }
+.bar-wrap { display: flex; align-items: flex-end; justify-content: center; }
+.bar { width: 60%; min-height: 2px; height: 0%; border: 1px solid #000000; }
+.bar.reactant { background: #0000cc; }       /* blue = reactants */
+.bar.product  { background: #cc0000; }       /* red  = products  */
+.bar.pulse { outline: 2px dashed #ffff00; outline-offset: 1px; }
+.bar-label { text-align: center; font-size: 13px; padding-top: 5px; }
+.bar-col.reactant .bar-label { color: #000080; }
+.bar-col.product  .bar-label { color: #800000; }
+.bar-label .tag { display: block; font-size: 11px; color: #555555; font-style: italic; }
 
-/* Status panel */
-.status-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 12px; }
-.stat { background: var(--color-card); border: 1px solid var(--color-border); border-radius: 8px; padding: 10px 12px; }
-.stat .k { font-size: 0.72rem; color: var(--color-text-muted); text-transform: uppercase; letter-spacing: 0.04em; }
-.stat .v { font-family: var(--font-mono); font-size: 1.05rem; margin-top: 2px; }
-.shift-right { color: var(--color-shift-right); }
-.shift-left  { color: var(--color-shift-left); }
-.shift-equilibrium { color: var(--color-equilibrium); }
+/* ---- status panel ---- */
+.status-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 8px; }
+.stat { background: #ffffff; border: 2px inset #ffffff; padding: 6px 8px; }
+.stat .k { font-family: Arial, Helvetica, sans-serif; font-size: 11px; color: #000080; text-transform: uppercase; }
+.stat .v { font-family: "Courier New", Courier, monospace; font-size: 16px; margin-top: 2px; }
+.shift-right { color: #008000; font-weight: bold; }
+.shift-left  { color: #cc0000; font-weight: bold; }
+.shift-equilibrium { color: #555555; font-weight: bold; }
 
-/* Explanation + warnings */
-.explanation { background: var(--color-card); border-left: 3px solid var(--color-reactant-primary); border-radius: 6px; padding: 12px 14px; font-size: 0.95rem; min-height: 1.5em; }
-.warnings { display: flex; flex-direction: column; gap: 8px; }
+/* ---- explanation reads like a yellow sticky-note ---- */
+.explanation {
+  background: #ffffcc; border: 1px solid #808080;
+  padding: 10px 12px; font-size: 15px; min-height: 1.4em;
+}
+.warnings { margin-bottom: 14px; }
 .warning {
-  background: var(--color-warn-bg); border: 1px solid var(--color-warn-border);
-  color: #ffe9a8; border-radius: 6px; padding: 8px 12px; font-size: 0.85rem;
+  background: #ffffcc; border: 2px solid #cc0000; color: #990000;
+  padding: 6px 10px; font-size: 13px; font-weight: bold; margin-bottom: 6px;
 }
 .warnings:empty { display: none; }
 
-.chart-wrap { position: relative; height: 320px; }
+.chart-wrap { position: relative; height: 320px; background: #ffffff; border: 2px inset #ffffff; padding: 4px; }
+.legend-note { font-size: 12px; color: #333333; font-style: italic; margin-top: 6px; }
 
-.legend-note { font-size: 0.78rem; color: var(--color-text-muted); margin-top: 8px; }
-.toolbar { display: flex; gap: 10px; flex-wrap: wrap; }
+.toolbar { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
 .spacer { flex: 1; }
 
 .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0,0,0,0); border: 0; }
 
-/* Custom reaction panel */
-#customPanel { margin-top: 14px; border-top: 1px dashed var(--color-border); padding-top: 14px; }
+/* ---- custom reaction builder ---- */
+#customPanel { margin-top: 12px; border-top: 1px dashed #808080; padding-top: 12px; }
 #customPanel.hidden { display: none; }
-.custom-error { color: var(--color-shift-left); font-size: 0.82rem; margin-top: 8px; min-height: 1em; }
+.custom-error { color: #cc0000; font-size: 13px; font-weight: bold; margin-top: 8px; min-height: 1em; }
 
-/* Mobile breakpoint — 768px */
+/* ---- footer ---- */
+.footer {
+  text-align: center; color: #ffffff; font-size: 12px; margin-top: 4px;
+  font-family: "Courier New", Courier, monospace;
+}
+
+/* small screens: stack the columns (added later, grudgingly) */
 @media (max-width: 768px) {
+  .app { width: 100%; }
   .row, .row-3, .stress-grid { grid-template-columns: 1fr; }
   .stress-card .controls { flex-direction: column; align-items: stretch; }
   .toolbar button { flex: 1; }
-  body { padding: 16px 10px 48px; }
 }
 </style>
 </head>
@@ -334,6 +336,11 @@ button:disabled { opacity: 0.4; cursor: not-allowed; }
     <h2 id="exp-h">7 · What just happened</h2>
     <div class="explanation" id="explanation" aria-live="polite">Pick a reaction and apply a stress to see an explanation here.</div>
   </section>
+
+  <!-- handmade footer -->
+  <p class="footer">
+    Le Chatelier Equilibrium Reactor &middot; hand-coded, no frameworks &middot; best viewed at 800&times;600
+  </p>
 
 </div>
 
@@ -710,8 +717,17 @@ button:disabled { opacity: 0.4; cursor: not-allowed; }
     }
   };
 
+  // old-school: just hard-code the chart colors instead of reading CSS vars
   function getCss(varName) {
-    return getComputedStyle(document.documentElement).getPropertyValue(varName).trim() || '#fff';
+    const palette = {
+      '--color-stress-marker':  '#990000',           /* maroon dashed stress lines */
+      '--font-body':            '"Courier New", monospace',
+      '--color-text-secondary': '#000080',           /* navy axis titles */
+      '--color-text-muted':     '#404040',           /* grey ticks */
+      '--color-border':         '#808080',           /* grey gridlines */
+      '--color-text-primary':   '#000000',           /* black legend text */
+    };
+    return palette[varName] || '#000000';
   }
 
   function initChart() {
